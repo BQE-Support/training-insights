@@ -142,6 +142,8 @@
 
   <div id="board" hidden style="display:flex; flex-direction:column; gap:22px;">
     <div class="kpi-grid" id="kpis"></div>
+    <div class="small muted" id="kpiLinks" style="margin:-4px 0 6px"></div>
+    <div id="tkBoxK"></div>
 
     <details class="panel" id="aiPanel" data-sec="ai">
       <summary>AI coaching summary</summary>
@@ -177,6 +179,7 @@
       <div id="focusCoach"></div>
       <h3 class="section-title" style="font-size:16px; margin-top:16px">Training gaps for the whole team</h3>
       <div id="focusTrain"></div>
+      <div id="tkBoxF" style="margin-top:12px"></div>
       <div style="margin-top:10px"><button type="button" class="btn" id="showDone">Show completed</button></div>
     </details>
 
@@ -206,8 +209,14 @@
 
     <details class="panel" data-sec="review">
       <summary>Low-score review</summary>
-      <p class="section-sub">The raw material for a coaching session: bad customer ratings with their comments, and calls ACE scored 5 or less or called negative.</p>
+      <p class="section-sub">The raw material for a coaching session: bad customer ratings with their comments, and calls ACE scored 5 or less or called negative, for tickets created in the picked dates (shared with Agents and Modules and areas). Click a ticket number to open it in Zendesk, or Details for its notes and ES case here.</p>
       <div>
+        <div class="filters" style="margin:8px 0 10px">
+          <div class="fgroup"><label for="rFrom">From</label><input type="date" id="rFrom"></div>
+          <div class="fgroup"><label for="rTo">To</label><input type="date" id="rTo"></div>
+          <div class="fgroup"><span id="rPresets"></span></div>
+        </div>
+        <div class="small muted" id="rInfo" style="margin-bottom:6px"></div>
         <div class="filters" style="margin-bottom:10px">
           <div class="fgroup"><span id="rvTabs"></span></div>
           <div class="fgroup"><label for="rvAgent">Agent</label><select id="rvAgent"></select></div>
@@ -215,6 +224,7 @@
         </div>
         <div id="rvList"></div>
         <div class="pager"><button type="button" class="btn" id="rvPrev">Prev</button><span id="rvInfo"></span><button type="button" class="btn" id="rvNext">Next</button></div>
+        <div id="tkBoxR" style="margin-top:12px"></div>
       </div>
     </details>
 
@@ -222,7 +232,7 @@
       <summary>Method and limits</summary>
       <ul class="notes" id="notes"></ul>
     </details>
-    <footer>BQE Software &middot; Internal &middot; Training Insights &middot; Version 1.6</footer>
+    <footer>BQE Software &middot; Internal &middot; Training Insights &middot; Version 1.7</footer>
     <dialog id="repDlg">
       <div class="dlg-head">
         <h2 id="repTitle">Last week</h2>
@@ -347,7 +357,7 @@
         var g = m.low ? t - v : v - t; if (g < m.step[0]) return;
         score += c[1] * g / m.step[0]; parts.push(m.lab + " " + m.fmt(v) + " vs all " + m.fmt(t));
       });
-      if (parts.length && score >= 1.6) arr.push({ id: "train:" + r[o.module] + "|" + r[o.area], label: r[o.module] + " / " + r[o.area], n: n, score: score * Math.log(n + 1), parts: parts });
+      if (parts.length && score >= 1.6) arr.push({ id: "train:" + r[o.module] + "|" + r[o.area], label: r[o.module] + " / " + r[o.area], module: r[o.module], area: r[o.area], n: n, score: score * Math.log(n + 1), parts: parts });
     });
     return arr.sort(function (x, y) { return y.score - x.score; });
   }
@@ -363,9 +373,9 @@
   }
   function renderFocus() {
     $("focusCoach").innerHTML = focusRows(coachCandidates(), function (c) {
-      return "<b><a class='link' data-agent='" + esc(c.agent) + "'>" + esc(c.agent) + "</a></b> in <b>" + esc(c.module) + "</b> (" + c.n + " tickets)";
+      return "<b><a class='link' data-agent='" + esc(c.agent) + "'>" + esc(c.agent) + "</a></b> in <b>" + esc(c.module) + "</b> (<a class='link' data-tkfocus='coach' data-fagent='" + esc(c.agent) + "' data-fmod='" + esc(c.module) + "' title='Show these tickets'>" + c.n + " tickets</a>)";
     });
-    $("focusTrain").innerHTML = focusRows(trainCandidates(), function (c) { return "<b>" + esc(c.label) + "</b> (" + c.n + " tickets, 12 months)"; });
+    $("focusTrain").innerHTML = focusRows(trainCandidates(), function (c) { return "<b>" + esc(c.label) + "</b> (<a class='link' data-tkfocus='train' data-fmod='" + esc(c.module) + "' data-farea='" + esc(c.area) + "' title='Show these tickets'>" + c.n + " tickets</a>, 12 months)"; });
     $("showDone").textContent = state.showDone ? "Hide completed" : "Show completed";
   }
 
@@ -383,6 +393,9 @@
       }
       return "<button type='button' class='kpi" + (state.kpi === key ? " active" : "") + "' data-kpi='" + key + "'><div class='lab'>" + k[1] + "</div><div class='val'>" + txt + "</div><div class='sub'>" + sub + " <span class='" + dcls + "'>" + dtxt + "</span></div></button>";
     }).join("");
+    var rg = range(0);
+    $("kpiLinks").innerHTML = "List the tickets behind these numbers (" + fmtD(rg[0]) + " to today" + (state.ch !== "all" ? ", " + esc(state.ch) : "") + (state.module ? ", " + esc(state.module) : "") + "): " +
+      [["all", "All"], ["bad", "Bad CSAT"], ["lowace", "Low ACE"], ["slow", "Over 24h"], ["esc", "Escalated"], ["open", "Unsolved"]].map(function (f) { return "<a class='link' data-tkkpi='" + f[0] + "'>" + f[1] + "</a>"; }).join(" &middot; ");
   }
 
   // ---------- Agents table ----------
@@ -445,7 +458,7 @@
     var tbl = "<table><thead><tr><th>Module</th><th>Tickets</th><th>CSAT</th><th>ACE avg</th><th>Solved 24h</th><th>Escalated</th></tr></thead><tbody>" +
       rows.slice(0, 8).map(function (r) { return "<tr><td><a class='link' data-tkagent='" + esc(name) + "' data-tkmod='" + esc(r.m) + "' data-tkf='all' title='Show these tickets'>" + esc(r.m) + "</a></td><td>" + r.a.n + "</td>" + cell("csat", r.a, r.tm) + cell("ace", r.a, r.tm) + cell("s24", r.a, r.tm) + cell("esc", r.a, r.tm) + "</tr>"; }).join("") + "</tbody></table><div class='small muted'>Each row compares the agent with the rest of the team on that module. Worst first.</div>";
     var f = function (r) { return r[I.agent] === name && (state.ch === "all" || r[I.ch] === state.ch) && (!state.module || r[I.module] === state.module); };
-    var myBad = D.bad_csat.filter(function (r) { return r[2] === name; }).length, myLow = D.low_ace.filter(function (r) { return r[2] === name; }).length;
+    var myBad = rvData().bad_csat.filter(function (r) { return r[2] === name; }).length, myLow = rvData().low_ace.filter(function (r) { return r[2] === name; }).length;
     return "<div class='inline-box'><div class='two'><div><h4>Weakest modules against the team</h4>" + tbl + "</div><div><h4>CSAT trend</h4>" + sparkSvg(series(f, "csat"), "#3454D1", fp) + "<h4 style='margin-top:10px'>ACE call score trend</h4>" + sparkSvg(series(f, "ace"), "#1E8A8A", function (x) { return x.toFixed(2); }) + "<h4 style='margin-top:10px'>Solved in 24h trend</h4>" + sparkSvg(series(f, "s24"), "#7A4FA0", fp) + "</div></div>" +
       "<div id='tkBoxA'></div>" +
       "<div><button type='button' class='btn' data-tkagent='" + esc(name) + "' data-tkf='all'>List this agent's tickets</button> <button type='button' class='btn' data-review='" + esc(name) + "'>Review this agent's low-score work (" + myBad + " bad ratings, " + myLow + " low calls)</button> <button type='button' class='btn' data-close='1'>Close</button></div></div>";
@@ -495,10 +508,11 @@
         if (r[ix.area] == null) R.mods[m] = s; else (R.areas[m] || (R.areas[m] = [])).push({ area: r[ix.area], s: s });
       });
       rLoading = false; renderAgents(); renderModules();
-      if (TK) loadTickets(TK);
+      if (TK && !TK.from) loadTickets(TK);
+      loadReview();
     }).catch(function (e) { if (seq !== rSeq) return; rLoading = false; rErr = e.message; renderModules(); });
   }
-  function renderRangeBar() { renderBar("m"); renderBar("a"); }
+  function renderRangeBar() { renderBar("m"); renderBar("a"); renderBar("r"); }
   function renderBar(p) {
     $(p + "From").value = state.mFrom; $(p + "To").value = state.mTo;
     $(p + "From").min = $(p + "To").min = DATA_MIN; $(p + "From").max = $(p + "To").max = ptToday();
@@ -555,7 +569,7 @@
   }
 
   // ---------- ticket drill-down (v1.4) ----------
-  var TF = [["all", "All"], ["esc", "Escalated"], ["bad", "Bad CSAT"], ["rated", "Rated"], ["lowace", "Low ACE"], ["open", "Unsolved"]];
+  var TF = [["all", "All"], ["esc", "Escalated"], ["bad", "Bad CSAT"], ["rated", "Rated"], ["lowace", "Low ACE"], ["slow", "Over 24h"], ["open", "Unsolved"]];
   function tkPass(r, f) {
     var c = TK.ix;
     if (f === "esc") return !!r[c.esc] || !!r[c.es_key];
@@ -563,16 +577,21 @@
     if (f === "rated") return !!r[c.csat];
     if (f === "lowace") return r[c.ace] != null && r[c.ace] <= 5;
     if (f === "open") return !r[c.solved];
+    if (f === "slow") return !r[c.solved] || r[c.res_h] == null || r[c.res_h] > 24;
     return true;
   }
   // o: { module, area, agent, filter, box } - box is the element the list draws into (tkBox under a module, tkBoxA under an agent)
+  // o.from / o.to: own dates (KPI tiles and Where to focus follow the Window); otherwise the shared dates.
+  // A team-wide list (no module and no agent) is filtered in the database, so each filter button reloads it.
   function loadTickets(o) {
-    var same = TK && TK.module === o.module && TK.area === o.area && TK.agent === o.agent;
-    TK = { module: o.module || "", area: o.area || "", agent: o.agent || "", box: o.box || "tkBox", filter: o.filter || "all", q: "", page: 0, open: null, loading: true, err: "", rows: [], ix: {}, comments: same ? TK.comments : {} };
+    var same = TK && TK.module === (o.module || "") && TK.area === (o.area || "") && TK.agent === (o.agent || "");
+    TK = { module: o.module || "", area: o.area || "", agent: o.agent || "", box: o.box || "tkBox", filter: o.filter || "all", q: "", page: 0, open: null, loading: true, err: "", rows: [], ix: {}, comments: same ? TK.comments : {},
+           from: o.ids ? DATA_MIN : (o.from || ""), to: o.ids ? ptToday() : (o.to || ""), title: o.title || "", server: !o.module && !o.agent, total: 0, id: o.ids || o.id || 0 };
     var mine = TK; renderTickets();
-    BQEBoard.api("ti-board", { method: "POST", body: { action: "tickets", from: state.mFrom, to: state.mTo, ch: state.ch, module: TK.module || null, area: TK.area || null, agent: TK.agent || null } }).then(function (j) {
+    BQEBoard.api("ti-board", { method: "POST", body: { action: "tickets", from: TK.from || state.mFrom, to: TK.to || state.mTo, ch: TK.id ? "all" : state.ch, module: TK.module || null, area: TK.area || null, agent: TK.agent || null, id: TK.id || null, filter: TK.server ? TK.filter : "all" } }).then(function (j) {
       if (TK !== mine) return;
-      j.cols.forEach(function (c, i) { TK.ix[c] = i; }); TK.rows = j.rows; TK.loading = false; renderTickets();
+      j.cols.forEach(function (c, i) { TK.ix[c] = i; }); TK.rows = j.rows; TK.total = j.total != null ? j.total : j.rows.length; TK.loading = false; renderTickets();
+      if (TK.id && TK.rows.length) openTicket(TK.id);
     }).catch(function (e) { if (TK !== mine) return; TK.loading = false; TK.err = e.message; renderTickets(); });
   }
   function esChip(r) {
@@ -584,23 +603,24 @@
   function csatChip(v) { return v === "good" ? "<span class='chip' style='background:var(--good-soft);color:var(--good)'>Good</span>" : v === "bad" ? "<span class='chip bad'>Bad</span>" : "<span class='muted'>none</span>"; }
   function renderTickets() {
     if (!TK) return; var box = document.getElementById(TK.box); if (!box) return;
-    var c = TK.ix, label = TK.agent ? esc(TK.agent) + (TK.module ? " / " + esc(TK.module) : "") : esc(TK.module) + (TK.area ? " / " + esc(TK.area) : " (all areas)");
+    var c = TK.ix, label = TK.title ? esc(TK.title) : TK.agent ? esc(TK.agent) + (TK.module ? " / " + esc(TK.module) : "") : TK.module ? esc(TK.module) + (TK.area ? " / " + esc(TK.area) : " (all areas)") : "Whole team";
+    if (!TK.id) label += " <span class='muted small' style='font-weight:400'>(" + fmtD(TK.from || state.mFrom) + " to " + fmtD(TK.to || state.mTo) + ")</span>";
     if (TK.loading) { box.innerHTML = "<h4>" + label + "</h4><div class='muted small'>Loading tickets...</div>"; return; }
     if (TK.err) { box.innerHTML = "<h4>" + label + "</h4><div class='small' style='color:var(--critical)'>" + esc(TK.err) + "</div>"; return; }
     var q = TK.q.toLowerCase();
-    var counts = {}; TF.forEach(function (f) { counts[f[0]] = TK.rows.filter(function (r) { return tkPass(r, f[0]); }).length; });
-    var list = TK.rows.filter(function (r) { return tkPass(r, TK.filter) && (!q || (String(r[c.id]) + " " + r[c.subject] + " " + r[c.agent] + " " + (r[c.es_key] || "") + " " + (r[c.es_summary] || "")).toLowerCase().indexOf(q) >= 0); });
+    var counts = {}; TF.forEach(function (f) { counts[f[0]] = TK.server ? (f[0] === TK.filter ? TK.total : null) : TK.rows.filter(function (r) { return tkPass(r, f[0]); }).length; });
+    var list = TK.rows.filter(function (r) { return (TK.server || tkPass(r, TK.filter)) && (!q || (String(r[c.id]) + " " + r[c.subject] + " " + r[c.agent] + " " + (r[c.es_key] || "") + " " + (r[c.es_summary] || "")).toLowerCase().indexOf(q) >= 0); });
     var pages = Math.max(1, Math.ceil(list.length / TPAGE)); TK.page = Math.min(TK.page, pages - 1);
     var page = list.slice(TK.page * TPAGE, TK.page * TPAGE + TPAGE);
-    var h = "<h4>" + label + " &middot; " + TK.rows.length + " tickets" + (TK.rows.length >= 1500 ? " (newest 1,500)" : "") + "</h4>" +
-      "<div class='filters' style='margin:4px 0 8px'><div class='fgroup'>" + TF.map(function (f) { return "<button type='button' class='pill' data-tkfilter='" + f[0] + "' aria-pressed='" + (TK.filter === f[0]) + "'>" + f[1] + " (" + counts[f[0]] + ")</button>"; }).join("") + "</div>" +
+    var h = "<h4>" + label + " &middot; " + TK.total.toLocaleString() + (TK.total === 1 ? " ticket" : " tickets") + (TK.total > TK.rows.length ? " (newest " + TK.rows.length.toLocaleString() + " shown)" : "") + " <a class='link small' data-tkhide='1' style='font-weight:400'>Hide</a></h4>" +
+      "<div class='filters' style='margin:4px 0 8px'><div class='fgroup'>" + TF.map(function (f) { return "<button type='button' class='pill' data-tkfilter='" + f[0] + "' aria-pressed='" + (TK.filter === f[0]) + "'>" + f[1] + (counts[f[0]] != null ? " (" + counts[f[0]].toLocaleString() + ")" : "") + "</button>"; }).join("") + "</div>" +
       "<div class='fgroup'><input type='search' id='tkQ' placeholder='ticket, subject, agent or ES' value='" + esc(TK.q) + "'></div></div>" +
       "<table class='tktbl'><colgroup><col style='width:15%'><col><col class='hide-sm' style='width:15%'><col style='width:9%'><col style='width:9%'><col style='width:12%'></colgroup>" +
       "<thead><tr><th>Ticket</th><th style='text-align:left'>Subject</th><th class='hide-sm' style='text-align:left'>" + (TK.agent ? "Module" : "Agent") + "</th><th>CSAT</th><th>ACE</th><th>Escalation</th></tr></thead><tbody>" +
       (page.length ? page.map(function (r) {
         var id = r[c.id], open = TK.open === id;
         var tr = "<tr class='tkrow' data-tkopen='" + id + "' style='cursor:pointer" + (open ? ";background:var(--accent-soft)" : "") + "'><td>" + zdLink(id) + "<div class='muted small'>" + fmtD(r[c.date]) + " &middot; " + esc(r[c.ch]) + "</div></td>" +
-          "<td style='text-align:left' class='tksubj'>" + esc(r[c.subject] || "(no subject)") + "<div class='muted small'>" + esc(r[c.status]) + (TK.area ? "" : " &middot; " + esc(r[c.area])) + "</div></td>" +
+          "<td style='text-align:left' class='tksubj'>" + esc(r[c.subject] || "(no subject)") + "<div class='muted small'>" + esc(r[c.status]) + (TK.area ? "" : " &middot; " + (TK.module ? "" : esc(r[c.module]) + " / ") + esc(r[c.area])) + "</div></td>" +
           "<td class='hide-sm' style='text-align:left'>" + esc(TK.agent ? r[c.module] : r[c.agent]) + "</td><td>" + csatChip(r[c.csat]) + "</td>" +
           "<td>" + (r[c.ace] != null ? "<span class='chip " + (r[c.ace] <= 5 ? "warn" : "") + "'>" + esc(r[c.ace]) + "</span>" : "<span class='muted'>n/a</span>") + "</td><td>" + esChip(r) + "</td></tr>";
         if (open) tr += "<tr class='tkdetail'><td colspan='6' style='text-align:left;background:var(--surface)'>" + ticketDetail(r) + "</td></tr>";
@@ -648,21 +668,31 @@
 
   // ---------- Low-score review ----------
   function zdLink(id) { return "<a class='link' target='_blank' rel='noopener' href='https://bqe.zendesk.com/agent/tickets/" + encodeURIComponent(id) + "'>#" + esc(id) + "</a>"; }
+  // v1.7: the review reads ti_review for the shared dates (ticket created date) once it has loaded; until then the board's own lists.
+  var RV = null, rvSeq = 0;
+  function rvData() { return RV || { bad_csat: D.bad_csat, low_ace: D.low_ace }; }
+  function loadReview() {
+    var seq = ++rvSeq;
+    BQEBoard.api("ti-board", { method: "POST", body: { action: "review", from: state.mFrom, to: state.mTo, ch: state.ch } }).then(function (j) {
+      if (seq !== rvSeq) return; RV = j; state.rvPage = 0; renderReview(); renderAgents();
+    }).catch(function (e) { if (seq !== rvSeq) return; $("rvList").innerHTML = "<div class='small' style='color:var(--critical)'>Could not load the review: " + esc(e.message) + "</div>"; });
+  }
   function reviewItems() {
-    var rg = range(0), from = rg[0], q = state.rvQ.toLowerCase();
-    var cutoff = from;      // dates are YYYY-MM-DD; a week key is the Sunday that starts the window
+    var q = state.rvQ.toLowerCase(), V = rvData(), cutoff = RV ? "0000" : range(0)[0];
     function ok(r, text) { return String(r[0]) >= cutoff && (!state.rvAgent || r[2] === state.rvAgent) && (!state.module || r[3] === state.module) && (!q || String(text).toLowerCase().indexOf(q) >= 0); }
-    return state.rvTab === "csat" ? D.bad_csat.filter(function (r) { return ok(r, r[6]); }) : D.low_ace.filter(function (r) { return ok(r, r[7]); });
+    return state.rvTab === "csat" ? V.bad_csat.filter(function (r) { return ok(r, r[6]); }) : V.low_ace.filter(function (r) { return ok(r, r[7]); });
   }
   function renderReview() {
     var items = reviewItems(), pages = Math.max(1, Math.ceil(items.length / PAGE)); state.rvPage = Math.min(state.rvPage, pages - 1);
-    $("rvTabs").innerHTML = [["csat", "Bad CSAT (" + D.bad_csat.length + ")"], ["ace", "Low ACE calls (" + D.low_ace.length + ")"]].map(function (t) { return "<button type='button' class='pill' data-rvtab='" + t[0] + "' aria-pressed='" + (state.rvTab === t[0]) + "'>" + t[1] + "</button>"; }).join("");
-    var names = {}; D.bad_csat.forEach(function (r) { if (r[2]) names[r[2]] = 1; }); D.low_ace.forEach(function (r) { if (r[2]) names[r[2]] = 1; });
+    var V = rvData();
+    $("rvTabs").innerHTML = [["csat", "Bad CSAT (" + V.bad_csat.length + ")"], ["ace", "Low ACE calls (" + V.low_ace.length + ")"]].map(function (t) { return "<button type='button' class='pill' data-rvtab='" + t[0] + "' aria-pressed='" + (state.rvTab === t[0]) + "'>" + t[1] + "</button>"; }).join("");
+    $("rvTabs").innerHTML += " <button type='button' class='btn' data-tkreview='1' title='Open these as a ticket list with Zendesk notes and ES cases'>List as tickets</button>";
+    var names = {}; V.bad_csat.forEach(function (r) { if (r[2]) names[r[2]] = 1; }); V.low_ace.forEach(function (r) { if (r[2]) names[r[2]] = 1; });
     $("rvAgent").innerHTML = "<option value=''>All agents</option>" + Object.keys(names).sort().map(function (n) { return "<option" + (n === state.rvAgent ? " selected" : "") + ">" + esc(n) + "</option>"; }).join("");
     var page = items.slice(state.rvPage * PAGE, state.rvPage * PAGE + PAGE);
     $("rvList").innerHTML = page.length ? page.map(function (r) {
-      if (state.rvTab === "csat") return "<div class='rv'><div class='meta'>" + esc(r[0]) + " &middot; " + zdLink(r[1]) + " &middot; <b>" + esc(r[2] || "unassigned") + "</b> &middot; <span class='chip'>" + esc(r[3]) + "</span><span class='chip'>" + esc(r[4]) + "</span><span class='chip'>" + esc(r[5]) + "</span></div><div class='quote'>" + (r[6] ? esc(r[6]) : "<span class='muted'>No comment left.</span>") + (r[7] ? " <span class='muted'>(" + esc(r[7]) + ")</span>" : "") + "</div></div>";
-      return "<div class='rv'><div class='meta'>" + esc(r[0]) + " &middot; " + zdLink(r[1]) + " &middot; <b>" + esc(r[2] || "unassigned") + "</b> &middot; <span class='chip " + (r[5] <= 3 ? "bad" : "warn") + "'>ACE " + esc(r[5]) + "</span>" + (r[6] ? "<span class='chip " + (r[6] === "Negative" ? "bad" : "") + "'>" + esc(r[6]) + "</span>" : "") + "<span class='chip'>" + esc(r[3]) + "</span>" + (r[8] ? " <a class='link' target='_blank' rel='noopener' href='" + esc(r[8]) + "'>Open in ACE</a>" : "") + "</div><div class='quote'>" + esc(r[7]) + "</div></div>";
+      if (state.rvTab === "csat") return "<div class='rv'><div class='meta'>" + esc(r[0]) + " &middot; " + zdLink(r[1]) + " <a class='link' data-rvdetail='" + esc(r[1]) + "'>Details</a> &middot; <b>" + esc(r[2] || "unassigned") + "</b> &middot; <span class='chip'>" + esc(r[3]) + "</span><span class='chip'>" + esc(r[4]) + "</span><span class='chip'>" + esc(r[5]) + "</span></div><div class='quote'>" + (r[6] ? esc(r[6]) : "<span class='muted'>No comment left.</span>") + (r[7] ? " <span class='muted'>(" + esc(r[7]) + ")</span>" : "") + "</div></div>";
+      return "<div class='rv'><div class='meta'>" + esc(r[0]) + " &middot; " + zdLink(r[1]) + " <a class='link' data-rvdetail='" + esc(r[1]) + "'>Details</a> &middot; <b>" + esc(r[2] || "unassigned") + "</b> &middot; <span class='chip " + (r[5] <= 3 ? "bad" : "warn") + "'>ACE " + esc(r[5]) + "</span>" + (r[6] ? "<span class='chip " + (r[6] === "Negative" ? "bad" : "") + "'>" + esc(r[6]) + "</span>" : "") + "<span class='chip'>" + esc(r[3]) + "</span>" + (r[8] ? " <a class='link' target='_blank' rel='noopener' href='" + esc(r[8]) + "'>Open in ACE</a>" : "") + "</div><div class='quote'>" + esc(r[7]) + "</div></div>";
     }).join("") : "<div class='muted small'>Nothing matches these filters in the window.</div>";
     $("rvInfo").textContent = items.length ? "Showing " + (state.rvPage * PAGE + 1) + "-" + Math.min(items.length, state.rvPage * PAGE + PAGE) + " of " + items.length : "0 items";
     $("rvPrev").disabled = state.rvPage <= 0; $("rvNext").disabled = state.rvPage >= pages - 1;
@@ -826,7 +856,17 @@
       state.openAgent = ta; renderAgents(); var tba = document.getElementById("tkBoxA"); if (tba) tba.scrollIntoView({ behavior: "smooth", block: "start" }); return;
     }
     if ((x = el("[data-tkarea]"))) { loadTickets({ module: state.openModule, area: x.getAttribute("data-tkarea"), filter: x.getAttribute("data-tkf"), box: "tkBox" }); placeModuleDrill(); var tb = document.getElementById("tkBox"); if (tb) tb.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
-    if ((x = el("[data-tkfilter]"))) { TK.filter = x.getAttribute("data-tkfilter"); TK.page = 0; TK.open = null; renderTickets(); return; }
+    if ((x = el("[data-tkfilter]"))) { var nf = x.getAttribute("data-tkfilter"); if (TK.server) { var o2 = {}; for (var kk in TK) o2[kk] = TK[kk]; o2.filter = nf; loadTickets(o2); return; } TK.filter = nf; TK.page = 0; TK.open = null; renderTickets(); return; }
+    if ((x = el("[data-tkhide]"))) { var hb = document.getElementById(TK.box); TK = null; if (hb) hb.innerHTML = ""; return; }
+    if ((x = el("[data-tkkpi]"))) { loadTickets({ module: state.module || "", filter: x.getAttribute("data-tkkpi"), box: "tkBoxK", from: range(0)[0], to: ptToday(), title: state.module ? state.module + " (all agents)" : "" }); if (state.module) { TK.server = false; } return; }
+    if ((x = el("[data-tkfocus]"))) {
+      var fk = x.getAttribute("data-tkfocus");
+      if (fk === "coach") loadTickets({ agent: x.getAttribute("data-fagent"), module: x.getAttribute("data-fmod"), box: "tkBoxF", from: range(0)[0], to: ptToday() });
+      else loadTickets({ module: x.getAttribute("data-fmod"), area: x.getAttribute("data-farea"), box: "tkBoxF", from: addDays(ptToday(), -365), to: ptToday() });
+      var fb = document.getElementById("tkBoxF"); if (fb) fb.scrollIntoView({ behavior: "smooth", block: "start" }); return;
+    }
+    if ((x = el("[data-tkreview]"))) { loadTickets({ agent: state.rvAgent || "", module: state.module || "", filter: state.rvTab === "csat" ? "bad" : "lowace", box: "tkBoxR" }); return; }
+    if ((x = el("[data-rvdetail]"))) { var did = +x.getAttribute("data-rvdetail"); loadTickets({ box: "tkBoxR", filter: "all", ids: did, title: "Ticket #" + did }); return; }
     if ((x = el("[data-tkpage]"))) { TK.page += +x.getAttribute("data-tkpage"); TK.open = null; renderTickets(); return; }
     if (el("tr.tkdetail")) return;
     if ((x = el("[data-tkopen]")) && !el("a")) { openTicket(+x.getAttribute("data-tkopen")); return; }
@@ -845,12 +885,12 @@
     }
   }, true);
   function onRangeInput(e) {
-    var p = e && e.target && e.target.id.charAt(0) === "a" ? "a" : "m", f = $(p + "From").value, t = $(p + "To").value;
+    var p = e && e.target ? e.target.id.charAt(0) : "m", f = $(p + "From").value, t = $(p + "To").value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || !/^\d{4}-\d{2}-\d{2}$/.test(t)) return;
     if (f > t) { rErr = "The From date is after the To date."; renderRangeBar(); return; }
     state.mFrom = f; state.mTo = t; state.mPreset = ""; loadRange();
   }
-  ["mFrom", "mTo", "aFrom", "aTo"].forEach(function (id) { $(id).addEventListener("change", onRangeInput); });
+  ["mFrom", "mTo", "aFrom", "aTo", "rFrom", "rTo"].forEach(function (id) { $(id).addEventListener("change", onRangeInput); });
   document.addEventListener("input", function (e) { if (e.target && e.target.id === "tkQ" && TK) { TK.q = e.target.value; TK.page = 0; TK.open = null; renderTickets(); } });
   $("fModule").addEventListener("change", function () { state.module = this.value; renderAll(); });
   $("fMin").addEventListener("change", function () { state.min = +this.value; renderAgents(); });
