@@ -78,6 +78,13 @@
   .focus-item .noteform input { flex: 1; min-width: 180px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
   .focus-item .ev { color: var(--ink-2); font-size: 12.5px; display: block; margin-top: 2px; }
   .tblwrap { width: 100%; overflow-x: hidden; }
+  dialog#repDlg { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--ink); max-width: 900px; width: calc(100% - 32px); padding: 18px 20px; box-shadow: var(--shadow); overflow-x: hidden; }
+  dialog#repDlg::backdrop { background: rgba(10,15,30,.5); }
+  #repDlg .dlg-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  #repDlg h2 { margin: 0; font-family: var(--serif); font-size: 20px; }
+  #repDlg .rep-h { margin: 16px 0 6px; font-size: 15px; }
+  @media (max-width: 640px) { dialog#repDlg { padding: 12px 10px; width: calc(100% - 16px); } #repDlg table.mini { font-size: 11.5px; } #repDlg table.mini th, #repDlg table.mini td { padding: 5px 3px; } #repDlg table.mini th { letter-spacing: 0; } }
+  #repDlg table.mini td:first-child, #repDlg table.mini th:first-child { text-align: left; }
   input[type=date] { border: 1px solid var(--border); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 13px; color-scheme: light dark; }
   table.tktbl { table-layout: fixed; }
   table.tktbl td { overflow-wrap: anywhere; }
@@ -119,6 +126,8 @@
   <div class="topbar" id="topbar" hidden>
     <span class="viewers" id="viewers"></span>
     <span id="viewerName"></span>
+    <button type="button" class="top-btn" id="weekBtn" title="Last week's numbers (Sunday to Saturday)">Last week</button>
+    <button type="button" class="top-btn" id="statsBtn" title="Week by week trend">Stats</button>
     <button type="button" class="top-btn" id="themeBtn">Theme</button>
     <button type="button" class="top-btn" id="signOutBtn">Sign out</button>
   </div>
@@ -207,7 +216,19 @@
       <summary>Method and limits</summary>
       <ul class="notes" id="notes"></ul>
     </details>
-    <footer>BQE Software &middot; Internal &middot; Training Insights &middot; Version 1.4</footer>
+    <footer>BQE Software &middot; Internal &middot; Training Insights &middot; Version 1.5</footer>
+    <dialog id="repDlg">
+      <div class="dlg-head">
+        <h2 id="repTitle">Last week</h2>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span id="repTabs"><button type="button" class="pill" data-reptab="week" aria-pressed="true">Last week</button> <button type="button" class="pill" data-reptab="trend" aria-pressed="false">Trend</button></span>
+          <select id="repWeek" style="max-width:240px"></select>
+          <button type="button" class="btn" id="repCopy">Copy stats</button>
+          <button type="button" class="btn" id="repClose">Close</button>
+        </div>
+      </div>
+      <div id="repBody"></div>
+    </dialog>
   </div>
 </div>
 
@@ -632,6 +653,100 @@
     $("aiBody").textContent = a ? a.body : "No summary yet. Press Generate.";
     $("aiMeta").textContent = a ? "Written " + new Date(a.at).toLocaleString() + " by " + a.by + " (" + a.scope + ")" : "";
   }
+
+  // ---------- Last week / Stats (v1.5, same pattern as the other boards) ----------
+  // Worked out in the page from the weekly sums (Sunday to Saturday, Pacific, by ticket created week).
+  // The Channel and Module filters at the top apply; the tickets of leads and managers are left out, as everywhere on this board.
+  var REP = { tab: "week", week: null, text: "" };
+  var RMET = [
+    ["n", "Tickets", function (a) { return a.n; }, function (x) { return String(x); }],
+    ["csat", "CSAT", function (a) { return M.csat.f(a); }, fp],
+    ["ratings", "CSAT ratings", function (a) { return ratings(a); }, function (x) { return String(x); }],
+    ["ace", "ACE call score", function (a) { return M.ace.f(a); }, M.ace.fmt],
+    ["lowace", "Low ACE calls", function (a) { return M.lowace.f(a); }, fp],
+    ["s24", "Solved in 24h", function (a) { return M.s24.f(a); }, fp],
+    ["reply", "First reply", function (a) { return M.reply.f(a); }, M.reply.fmt],
+    ["esc", "Escalated", function (a) { return M.esc.f(a); }, fp]
+  ];
+  function sundayOf(ymd) { var d = new Date(ymd + "T12:00:00Z"); return addDays(ymd, -d.getUTCDay()); }
+  function dayLabel(ymd) { return new Date(ymd + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }); }
+  function weekLabel(sun) { return dayLabel(sun) + " to " + dayLabel(addDays(sun, 6)); }
+  function lastWeekSun() { return addDays(sundayOf(ptToday()), -7); }
+  function weekPass(r, wk) { return r[I.wk] === wk && (state.ch === "all" || r[I.ch] === state.ch) && (!state.module || r[I.module] === state.module); }
+  function weekSums(wk, keyFn) {
+    var t = blank(), by = {};
+    D.agg.forEach(function (r) { if (!weekPass(r, wk)) return; add(t, r); if (keyFn) { var k = keyFn(r); add(by[k] || (by[k] = blank()), r); } });
+    return { t: t, by: by };
+  }
+  function repScope() { return (state.ch !== "all" ? state.ch + " only" : "all channels") + (state.module ? ", " + state.module : ""); }
+  function repTable(head, body, hideSm) {     // hideSm: column indexes dropped on phones so nothing scrolls sideways
+    var h = function (i) { return hideSm && hideSm.indexOf(i) >= 0 ? " class='hide-sm'" : ""; };
+    return "<table class='mini'><thead><tr>" + head.map(function (x, i) { return "<th" + h(i) + ">" + x + "</th>"; }).join("") + "</tr></thead><tbody>" +
+      body.map(function (r) { return "<tr>" + r.map(function (c, i) { return "<td" + h(i) + ">" + c + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>";
+  }
+  function deltaHtml(key, a, b) {
+    if (a == null || b == null) return "<span class='muted'>-</span>";
+    var d = a - b, low = { csat: 1, ace: 1, s24: 1 }[key], good = key === "n" || key === "ratings" ? null : (low ? d > 0 : d < 0);
+    var txt = key === "ace" ? (d > 0 ? "+" : "") + d.toFixed(2) : key === "reply" ? (d > 0 ? "+" : "") + d.toFixed(1) + "h" : (d > 0 ? "+" : "") + Math.round(d) + (key === "n" || key === "ratings" ? "" : " pts");
+    if (Math.abs(d) < 0.005) return "0";
+    return good == null ? txt : "<span style='color:var(" + (good ? "--good" : "--critical") + ")'>" + txt + "</span>";
+  }
+  function renderReport() {
+    if (!D) { $("repBody").innerHTML = "<p class='muted'>No data yet.</p>"; return; }
+    var txt = [], html = "", last = lastWeekSun(), sel = $("repWeek");
+    if (!sel.options.length) { for (var i = 0; i < 12; i++) { var w = addDays(last, -7 * i), o = document.createElement("option"); o.value = w; o.textContent = (i === 0 ? "Last week: " : "") + weekLabel(w); sel.appendChild(o); } }
+    Array.prototype.forEach.call(document.querySelectorAll("#repTabs [data-reptab]"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-reptab") === REP.tab)); });
+    sel.hidden = REP.tab !== "week";
+    if (REP.tab === "week") {
+      var wk = REP.week || last; sel.value = wk;
+      var cur = weekSums(wk, function (r) { return r[I.agent]; }), prev = weekSums(addDays(wk, -7)), mods = weekSums(wk, function (r) { return r[I.module]; });
+      $("repTitle").textContent = (wk === last ? "Last week" : "Week") + ": " + weekLabel(wk);
+      txt.push("Training Insights, " + weekLabel(wk) + " (Sunday to Saturday, Pacific; " + repScope() + ")");
+      html += "<p class='small muted' style='margin:0 0 8px'>Tickets created " + esc(weekLabel(wk)) + ", " + esc(repScope()) + ".</p>";
+      html += repTable(["", "This week", "Week before", "Change"], RMET.map(function (m) {
+        var a = m[2](cur.t), b = m[2](prev.t);
+        txt.push(m[1] + ": " + m[3](a) + " (week before " + m[3](b) + ")");
+        return [esc(m[1]), m[3](a), m[3](b), deltaHtml(m[0], a, b)];
+      }));
+      var names = Object.keys(cur.by).filter(function (k) { return cur.by[k].n >= 5; }).sort(function (x, y) { return cur.by[y].n - cur.by[x].n; });
+      html += "<h3 class='rep-h'>By agent (5+ tickets)</h3>" + repTable(["Agent", "Tickets", "CSAT", "ACE avg", "Solved 24h", "First reply", "Escalated"], names.map(function (n) {
+        var a = cur.by[n];
+        txt.push("  " + n + ": " + a.n + " tickets, CSAT " + fp(M.csat.f(a)) + " (" + ratings(a) + "), ACE " + M.ace.fmt(M.ace.f(a)) + ", solved 24h " + fp(M.s24.f(a)) + ", first reply " + M.reply.fmt(M.reply.f(a)) + ", escalated " + fp(M.esc.f(a)));
+        return [esc(n), a.n, fp(M.csat.f(a)) + " <span class='muted small'>(" + ratings(a) + ")</span>", M.ace.fmt(M.ace.f(a)), fp(M.s24.f(a)), M.reply.fmt(M.reply.f(a)), fp(M.esc.f(a))];
+      }), [3, 5]);
+      var mn = Object.keys(mods.by).sort(function (x, y) { return mods.by[y].n - mods.by[x].n; }).slice(0, 8);
+      html += "<h3 class='rep-h'>Top modules</h3>" + repTable(["Module", "Tickets", "CSAT", "Solved 24h", "Escalated"], mn.map(function (m) {
+        var a = mods.by[m]; txt.push("  " + m + ": " + a.n + " tickets, escalated " + fp(M.esc.f(a)));
+        return [esc(m), a.n, fp(M.csat.f(a)) + " <span class='muted small'>(" + ratings(a) + ")</span>", fp(M.s24.f(a)), fp(M.esc.f(a))];
+      }));
+    } else {
+      $("repTitle").textContent = "Stats";
+      var weeks = []; for (var j = 0; j < 12; j++) weeks.push(addDays(last, -7 * j));
+      txt.push("Training Insights trend, last 12 complete weeks (Sunday to Saturday, Pacific; " + repScope() + ")");
+      html += "<p class='small muted' style='margin:0 0 8px'>The last 12 complete weeks, " + esc(repScope()) + ". Click a week to open it.</p>";
+      html += repTable(["Week"].concat(RMET.filter(function (m) { return m[0] !== "ratings"; }).map(function (m) { return esc(m[1]); })), weeks.map(function (w) {
+        var s = weekSums(w).t, ms = RMET.filter(function (m) { return m[0] !== "ratings"; });
+        txt.push(weekLabel(w) + ": " + ms.map(function (m) { return m[1] + " " + m[3](m[2](s)); }).join(", "));
+        return ["<a class='link' data-repweek='" + w + "'>" + esc(weekLabel(w)) + "</a>"].concat(ms.map(function (m) { return m[0] === "csat" ? m[3](m[2](s)) + " <span class='muted small'>(" + ratings(s) + ")</span>" : m[3](m[2](s)); }));
+      }), [3, 4, 6]);
+    }
+    html += "<p class='small muted' style='margin-top:10px'>Weeks run Sunday to Saturday by the ticket's created date. CSAT and ACE count on the ticket's week, so a recent week keeps gaining ratings for a while. Leads and managers are left out.</p>";
+    $("repBody").innerHTML = html; REP.text = txt.join("\n");
+  }
+  function openReport(tab) { REP.tab = tab; REP.week = null; $("repWeek").innerHTML = ""; renderReport(); if (!$("repDlg").open) $("repDlg").showModal(); }
+  $("weekBtn").addEventListener("click", function () { openReport("week"); });
+  $("statsBtn").addEventListener("click", function () { openReport("trend"); });
+  $("repClose").addEventListener("click", function () { $("repDlg").close(); });
+  $("repDlg").addEventListener("click", function (e) {
+    if (e.target === $("repDlg")) { $("repDlg").close(); return; }
+    var b = e.target.closest && e.target.closest("[data-reptab]"); if (b) { REP.tab = b.getAttribute("data-reptab"); renderReport(); return; }
+    var w = e.target.closest && e.target.closest("[data-repweek]"); if (w) { REP.tab = "week"; REP.week = w.getAttribute("data-repweek"); renderReport(); }
+  });
+  $("repWeek").addEventListener("change", function (e) { REP.week = e.target.value; renderReport(); });
+  $("repCopy").addEventListener("click", function () {
+    var b = this, done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy stats"; }, 1500); };
+    if (navigator.clipboard) navigator.clipboard.writeText(REP.text).then(done, function () { alert("Could not copy."); }); else alert("Could not copy.");
+  });
 
   // ---------- render all ----------
   function renderAll() {
